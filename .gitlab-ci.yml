@@ -1,0 +1,12 @@
+# This project's own CI: mock tests only. No network calls to Tribunl,
+# no verdict submitted, nothing spent. Publishing to the CI/CD Catalog
+# is a separate, manual release step and is not done here.
+stages:
+  - test
+
+test:
+  stage: test
+  image: node:20
+  script:
+    - node scripts/build-template.mjs --check
+    - npm test

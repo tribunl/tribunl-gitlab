@@ -1,0 +1,69 @@
+# Example consumer pipeline: Pay on Complete in GitLab CI.
+#
+# STAGING EXAMPLE. The component is not published to the GitLab CI/CD
+# Catalog yet, so the include path below is a placeholder for the
+# future component project and this file will not run as-is today.
+#
+# Tribunl judges the merge request diff. A downstream job releases
+# payment only when TRIBUNL_RELEASABLE is the string "true": a signed
+# complete verdict that is final. Reject, error, timeout, unknown,
+# unsigned, and payment required all hold.
+#
+# Finality defaults to the 48 hour appeal window: complete inside the
+# window is pending-finality and releasable stays false. Rerun after
+# the appeal deadline with the receipt artifact restored as
+# prior-receipt-file (or set appeal-waived: true with a real waiver)
+# and the rerun finalizes from the recorded receipt, with no new
+# judging and no new charge.
+#
+# Setup: save a Tribunl API key as a masked, protected CI/CD variable
+# named TRIBUNL_API_KEY. Replace the release step with your own rail
+# code. Tribunl never holds funds and never signs payments; the
+# release job is yours, and it must dedupe on the idempotency key so
+# a pipeline rerun cannot pay twice.
+
+stages:
+  - test
+  - release
+
+include:
+  - component: $CI_SERVER_FQDN/tribunl/tribunl-gitlab/tribunl-verdict@1.1.0
+    inputs:
+      api-key: $TRIBUNL_API_KEY
+      job-type: code
+      job-value-usd: 100
+      # Default finality is appeal-window. Immediate is explicit
+      # opt-in chosen before judging: it releases on complete, and a
+      # later appeal cannot pull money back.
+      finality: appeal-window
+
+# Only judge merge request pipelines. GitLab merges this over the
+# component job definition.
+tribunl-verdict:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+release-payment:
+  stage: release
+  image: node:20
+  needs:
+    - job: tribunl-verdict
+      artifacts: true
+  # One release attempt at a time in this project. The rail call
+  # itself must also dedupe on TRIBUNL_IDEMPOTENCY_KEY.
+  resource_group: tribunl-release
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    # Dotenv variables from the needed job are available here, in the
+    # script, not in rules. Gate on the exact string "true"; anything
+    # else, including missing variables, holds.
+    - |
+      if [ "$TRIBUNL_RELEASABLE" != "true" ]; then
+        echo "Held: state=${TRIBUNL_STATE:-unknown} reason=${TRIBUNL_REASON:-unknown}. No payment released."
+        exit 0
+      fi
+      echo "Releasing payment for agreement $TRIBUNL_IDEMPOTENCY_KEY"
+      # Replace with your rail call, passing the idempotency key so a
+      # retry or pipeline rerun cannot pay twice, for example:
+      # ./scripts/release-payment.sh "$TRIBUNL_IDEMPOTENCY_KEY"
