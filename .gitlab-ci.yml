@@ -1,8 +1,9 @@
 # This project's own CI: mock tests only. No network calls to Tribunl,
-# no verdict submitted, nothing spent. Publishing to the CI/CD Catalog
-# is a separate, manual release step and is not done here.
+# no verdict submitted, nothing spent. On a semantic-version tag, the
+# release job publishes the component to the GitLab CI/CD Catalog.
 stages:
   - test
+  - release
 
 test:
   stage: test
@@ -10,3 +11,13 @@ test:
   script:
     - node scripts/build-template.mjs --check
     - npm test
+
+create-release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  script: echo "Creating release $CI_COMMIT_TAG"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^\d+\.\d+\.\d+$/
+  release:
+    tag_name: $CI_COMMIT_TAG
+    description: "Release $CI_COMMIT_TAG of components in $CI_PROJECT_PATH"
